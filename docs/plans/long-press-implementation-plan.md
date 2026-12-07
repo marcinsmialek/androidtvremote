@@ -64,7 +64,7 @@ Guidelines: [AGENTS.md](../../AGENTS.md)
   - Verify: `./gradlew testDebugUnitTest assembleDebug`
   - Commit: `test(remote): add unit tests for long-press protocol encoding and key state`
 
-- [ ] **Stage 6 (Isolated for Upstream PR Flexibility): Premium Context-Matched Modern Haptics**
+- [x] **Stage 6 (Isolated for Upstream PR Flexibility): Premium Context-Matched Modern Haptics**
   - Files:
     - `app/src/main/java/com/hari/androidtvremote/ui/app/RemoteHaptics.kt`
     - `app/src/main/java/com/hari/androidtvremote/ui/app/RemoteScreen.kt`

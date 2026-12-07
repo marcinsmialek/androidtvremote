@@ -125,9 +125,7 @@ fun HomeScreen(
     // Connection status is shown in the toolbar subtitle; no snackbar needed.
 
     fun performHaptic() {
-        if (hapticsEnabled) {
-            view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
-        }
+        view.performRemoteHaptic(RemoteHaptic.SystemButton, hapticsEnabled)
     }
 
     fun handleAction(action: () -> Unit) {
@@ -198,7 +196,7 @@ fun HomeScreen(
                                     contentDescription = "Power",
                                     onPressedChange = { powerPressed = it },
                                     onPressStart = {
-                                        performHaptic()
+                                        view.performRemoteHaptic(RemoteHaptic.PowerPress, hapticsEnabled)
                                         if (sessionState.connectedDevice != null) {
                                             onRemoteKey(
                                                 Remotemessage.RemoteKeyCode.KEYCODE_POWER,
@@ -206,6 +204,16 @@ fun HomeScreen(
                                             )
                                         } else {
                                             onOpenDiscovery()
+                                        }
+                                    },
+                                    onHoldThreshold = {
+                                        if (sessionState.connectedDevice != null) {
+                                            view.performRemoteHaptic(RemoteHaptic.LongPressThreshold, hapticsEnabled)
+                                        }
+                                    },
+                                    onReleaseAfterHold = {
+                                        if (sessionState.connectedDevice != null) {
+                                            view.performRemoteHaptic(RemoteHaptic.ReleaseAfterHold, hapticsEnabled)
                                         }
                                     },
                                     onPressEnd = {

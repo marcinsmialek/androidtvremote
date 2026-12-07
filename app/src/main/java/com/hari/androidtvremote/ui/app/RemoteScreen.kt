@@ -162,46 +162,43 @@ fun RemoteScreen(
 ) {
     val context = LocalContext.current
     val view = androidx.compose.ui.platform.LocalView.current
-    fun performHaptic() {
-        if (hapticsEnabled) {
-            view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
-        }
-    }
-
     val wrappedOnRemoteKey: (Remotemessage.RemoteKeyCode) -> Unit = { key ->
-        performHaptic()
+        view.performRemoteHaptic(key.pressHaptic(), hapticsEnabled)
         onRemoteKey(key, Remotemessage.RemoteDirection.SHORT)
     }
 
     val wrappedOnRemoteKeyDir: (Remotemessage.RemoteKeyCode, Remotemessage.RemoteDirection) -> Unit = { key, direction ->
         if (direction != Remotemessage.RemoteDirection.END_LONG) {
-            performHaptic()
+            view.performRemoteHaptic(key.pressHaptic(), hapticsEnabled)
         }
         onRemoteKey(key, direction)
     }
 
     val wrappedOnVolumeUp: () -> Unit = {
-        performHaptic()
+        view.performRemoteHaptic(RemoteHaptic.RockerStep, hapticsEnabled)
         onVolumeUp()
     }
 
     val wrappedOnVolumeDown: () -> Unit = {
-        performHaptic()
+        view.performRemoteHaptic(RemoteHaptic.RockerStep, hapticsEnabled)
         onVolumeDown()
     }
 
     val wrappedOnQuickApp: (String) -> Unit = { appId ->
-        performHaptic()
+        view.performRemoteHaptic(RemoteHaptic.SystemButton, hapticsEnabled)
         onQuickApp(appId)
     }
 
     val wrappedOnCyclePadMode: () -> Unit = {
-        performHaptic()
+        view.performRemoteHaptic(RemoteHaptic.SystemButton, hapticsEnabled)
         onCyclePadMode()
     }
 
     val wrappedOnToggleVoice: () -> Unit = {
-        performHaptic()
+        view.performRemoteHaptic(
+            if (sessionState.isVoiceActive) RemoteHaptic.GestureEnd else RemoteHaptic.GestureStart,
+            hapticsEnabled
+        )
         onToggleVoice()
     }
 
@@ -334,6 +331,12 @@ fun RemoteScreen(
                                     Remotemessage.RemoteDirection.START_LONG
                                 )
                             },
+                            onHoldThreshold = {
+                                view.performRemoteHaptic(RemoteHaptic.LongPressThreshold, hapticsEnabled)
+                            },
+                            onReleaseAfterHold = {
+                                view.performRemoteHaptic(RemoteHaptic.ReleaseAfterHold, hapticsEnabled)
+                            },
                             onPressEnd = {
                                 wrappedOnRemoteKeyDir(
                                     Remotemessage.RemoteKeyCode.KEYCODE_POWER,
@@ -360,6 +363,7 @@ fun RemoteScreen(
                             RemoteShelfMode.MediaButtons -> MediaButtonStrip(
                                 actions = mediaActions,
                                 buttonSize = shelfButtonSize,
+                                hapticsEnabled = hapticsEnabled,
                                 onKey = wrappedOnRemoteKeyDir
                             )
 
@@ -415,6 +419,7 @@ fun RemoteScreen(
                                 onMenu = { wrappedOnRemoteKey(Remotemessage.RemoteKeyCode.KEYCODE_MENU) },
                                 onPower = { wrappedOnRemoteKey(Remotemessage.RemoteKeyCode.KEYCODE_POWER) },
                                 onRemoteKey = wrappedOnRemoteKeyDir,
+                                hapticsEnabled = hapticsEnabled,
                                 layoutConfig = layoutConfig
                             )
                         }
@@ -472,8 +477,10 @@ private fun AppShortcutStrip(
 private fun MediaButtonStrip(
     actions: List<RemoteMediaAction>,
     buttonSize: Dp,
+    hapticsEnabled: Boolean,
     onKey: (Remotemessage.RemoteKeyCode, Remotemessage.RemoteDirection) -> Unit,
 ) {
+    val view = androidx.compose.ui.platform.LocalView.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -497,6 +504,12 @@ private fun MediaButtonStrip(
                             onPressedChange = { pressed = it },
                             onPressStart = {
                                 onKey(action.keyCode, Remotemessage.RemoteDirection.START_LONG)
+                            },
+                            onHoldThreshold = {
+                                view.performRemoteHaptic(RemoteHaptic.LongPressThreshold, hapticsEnabled)
+                            },
+                            onReleaseAfterHold = {
+                                view.performRemoteHaptic(RemoteHaptic.ReleaseAfterHold, hapticsEnabled)
                             },
                             onPressEnd = {
                                 onKey(action.keyCode, Remotemessage.RemoteDirection.END_LONG)
@@ -580,9 +593,7 @@ private fun RemotePadStage(
                 RemotePadMode.NumberPad -> NumberPadPanel(
                     width = widePadWidth,
                     onAction = { key ->
-                        if (hapticsEnabled) {
-                            view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
-                        }
+                        view.performRemoteHaptic(RemoteHaptic.SystemButton, hapticsEnabled)
                         onAction(key, Remotemessage.RemoteDirection.SHORT)
                     }
                 )
@@ -645,8 +656,10 @@ private fun RemoteControlDeck(
     onMenu: () -> Unit,
     onPower: () -> Unit,
     onRemoteKey: (Remotemessage.RemoteKeyCode, Remotemessage.RemoteDirection) -> Unit,
+    hapticsEnabled: Boolean,
     layoutConfig: RemoteLayoutConfig
 ) {
+    val view = androidx.compose.ui.platform.LocalView.current
     val currentFraction = volumeFraction.takeIf { it > 0f }
         ?: (((volumeLevel ?: 50) / 100f).coerceIn(0f, 1f))
 
@@ -671,6 +684,7 @@ private fun RemoteControlDeck(
                     contentColor = MaterialTheme.colorScheme.onSurface,
                     topKey = Remotemessage.RemoteKeyCode.KEYCODE_VOLUME_UP,
                     bottomKey = Remotemessage.RemoteKeyCode.KEYCODE_VOLUME_DOWN,
+                    hapticsEnabled = hapticsEnabled,
                     onKey = onRemoteKey
                 )
             }
@@ -684,6 +698,7 @@ private fun RemoteControlDeck(
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     topKey = Remotemessage.RemoteKeyCode.KEYCODE_CHANNEL_UP,
                     bottomKey = Remotemessage.RemoteKeyCode.KEYCODE_CHANNEL_DOWN,
+                    hapticsEnabled = hapticsEnabled,
                     onKey = onRemoteKey
                 )
             }
@@ -722,6 +737,12 @@ private fun RemoteControlDeck(
                                             Remotemessage.RemoteKeyCode.KEYCODE_HOME,
                                             Remotemessage.RemoteDirection.START_LONG
                                         )
+                                    },
+                                    onHoldThreshold = {
+                                        view.performRemoteHaptic(RemoteHaptic.LongPressThreshold, hapticsEnabled)
+                                    },
+                                    onReleaseAfterHold = {
+                                        view.performRemoteHaptic(RemoteHaptic.ReleaseAfterHold, hapticsEnabled)
                                     },
                                     onPressEnd = {
                                         onRemoteKey(
@@ -775,6 +796,12 @@ private fun RemoteControlDeck(
                                             Remotemessage.RemoteDirection.START_LONG
                                         )
                                     },
+                                    onHoldThreshold = {
+                                        view.performRemoteHaptic(RemoteHaptic.LongPressThreshold, hapticsEnabled)
+                                    },
+                                    onReleaseAfterHold = {
+                                        view.performRemoteHaptic(RemoteHaptic.ReleaseAfterHold, hapticsEnabled)
+                                    },
                                     onPressEnd = {
                                         onRemoteKey(
                                             Remotemessage.RemoteKeyCode.KEYCODE_BACK,
@@ -815,6 +842,12 @@ private fun RemoteControlDeck(
                                             Remotemessage.RemoteDirection.START_LONG
                                         )
                                     },
+                                    onHoldThreshold = {
+                                        view.performRemoteHaptic(RemoteHaptic.LongPressThreshold, hapticsEnabled)
+                                    },
+                                    onReleaseAfterHold = {
+                                        view.performRemoteHaptic(RemoteHaptic.ReleaseAfterHold, hapticsEnabled)
+                                    },
                                     onPressEnd = {
                                         onRemoteKey(
                                             Remotemessage.RemoteKeyCode.KEYCODE_POWER,
@@ -836,6 +869,12 @@ private fun RemoteControlDeck(
                                             Remotemessage.RemoteDirection.START_LONG
                                         )
                                     },
+                                    onHoldThreshold = {
+                                        view.performRemoteHaptic(RemoteHaptic.LongPressThreshold, hapticsEnabled)
+                                    },
+                                    onReleaseAfterHold = {
+                                        view.performRemoteHaptic(RemoteHaptic.ReleaseAfterHold, hapticsEnabled)
+                                    },
                                     onPressEnd = {
                                         onRemoteKey(
                                             Remotemessage.RemoteKeyCode.KEYCODE_MENU,
@@ -856,6 +895,12 @@ private fun RemoteControlDeck(
                                             Remotemessage.RemoteKeyCode.KEYCODE_POWER,
                                             Remotemessage.RemoteDirection.START_LONG
                                         )
+                                    },
+                                    onHoldThreshold = {
+                                        view.performRemoteHaptic(RemoteHaptic.LongPressThreshold, hapticsEnabled)
+                                    },
+                                    onReleaseAfterHold = {
+                                        view.performRemoteHaptic(RemoteHaptic.ReleaseAfterHold, hapticsEnabled)
                                     },
                                     onPressEnd = {
                                         onRemoteKey(
@@ -891,6 +936,7 @@ private fun RemoteControlDeck(
                     contentColor = MaterialTheme.colorScheme.onSurface,
                     topKey = Remotemessage.RemoteKeyCode.KEYCODE_VOLUME_UP,
                     bottomKey = Remotemessage.RemoteKeyCode.KEYCODE_VOLUME_DOWN,
+                    hapticsEnabled = hapticsEnabled,
                     onKey = onRemoteKey
                 )
             }
@@ -904,6 +950,7 @@ private fun RemoteControlDeck(
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     topKey = Remotemessage.RemoteKeyCode.KEYCODE_CHANNEL_UP,
                     bottomKey = Remotemessage.RemoteKeyCode.KEYCODE_CHANNEL_DOWN,
+                    hapticsEnabled = hapticsEnabled,
                     onKey = onRemoteKey
                 )
             }
@@ -1014,8 +1061,10 @@ private fun RemoteVerticalRocker(
     contentColor: Color,
     topKey: Remotemessage.RemoteKeyCode,
     bottomKey: Remotemessage.RemoteKeyCode,
+    hapticsEnabled: Boolean,
     onKey: (Remotemessage.RemoteKeyCode, Remotemessage.RemoteDirection) -> Unit,
 ) {
+    val view = androidx.compose.ui.platform.LocalView.current
     var topPressed by remember { mutableStateOf(false) }
     var bottomPressed by remember { mutableStateOf(false) }
     val topScale by animateFloatAsState(
@@ -1062,6 +1111,12 @@ private fun RemoteVerticalRocker(
                         onPressStart = {
                             onKey(topKey, Remotemessage.RemoteDirection.START_LONG)
                         },
+                        onHoldThreshold = {
+                            view.performRemoteHaptic(RemoteHaptic.LongPressThreshold, hapticsEnabled)
+                        },
+                        onReleaseAfterHold = {
+                            view.performRemoteHaptic(RemoteHaptic.ReleaseAfterHold, hapticsEnabled)
+                        },
                         onPressEnd = {
                             onKey(topKey, Remotemessage.RemoteDirection.END_LONG)
                         },
@@ -1098,6 +1153,12 @@ private fun RemoteVerticalRocker(
                         onPressStart = {
                             onKey(bottomKey, Remotemessage.RemoteDirection.START_LONG)
                         },
+                        onHoldThreshold = {
+                            view.performRemoteHaptic(RemoteHaptic.LongPressThreshold, hapticsEnabled)
+                        },
+                        onReleaseAfterHold = {
+                            view.performRemoteHaptic(RemoteHaptic.ReleaseAfterHold, hapticsEnabled)
+                        },
                         onPressEnd = {
                             onKey(bottomKey, Remotemessage.RemoteDirection.END_LONG)
                         },
@@ -1126,6 +1187,8 @@ private fun RemoteActionBubble(
     contentDescription: String,
     onClick: () -> Unit,
     onPressStart: (() -> Unit)? = null,
+    onHoldThreshold: (() -> Unit)? = null,
+    onReleaseAfterHold: (() -> Unit)? = null,
     onPressEnd: (() -> Unit)? = null,
     emphasized: Boolean = false,
     iconSize: Dp,
@@ -1163,6 +1226,8 @@ private fun RemoteActionBubble(
                     contentDescription = contentDescription,
                     onPressedChange = { pressed = it },
                     onPressStart = onPressStart,
+                    onHoldThreshold = onHoldThreshold,
+                    onReleaseAfterHold = onReleaseAfterHold,
                     onPressEnd = onPressEnd,
                     onAccessibilityClick = onClick
                 ),
@@ -1327,6 +1392,7 @@ private fun GoogleTvDPad(
     onAction: (Remotemessage.RemoteKeyCode, Remotemessage.RemoteDirection) -> Unit,
 ) {
     val view = androidx.compose.ui.platform.LocalView.current
+    val coroutineScope = rememberCoroutineScope()
     val currentOnAction by rememberUpdatedState(onAction)
     val currentHapticsEnabled by rememberUpdatedState(hapticsEnabled)
     var activeZone by remember { mutableStateOf<DPadZone?>(null) }
@@ -1379,10 +1445,14 @@ private fun GoogleTvDPad(
                                 ) ?: return@awaitEachGesture
                                 down.consume()
                                 activeZone = zone
-                                if (currentHapticsEnabled) {
-                                    view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
-                                }
+                                view.performRemoteHaptic(RemoteHaptic.DpadDirection, currentHapticsEnabled)
                                 currentOnAction(zone.keyCode, Remotemessage.RemoteDirection.START_LONG)
+                                var holdCrossed = false
+                                val holdJob = coroutineScope.launch {
+                                    delay(viewConfiguration.longPressTimeoutMillis)
+                                    holdCrossed = true
+                                    view.performRemoteHaptic(RemoteHaptic.DpadHoldThreshold, currentHapticsEnabled)
+                                }
                                 try {
                                     while (true) {
                                         val event = awaitPointerEvent()
@@ -1402,6 +1472,10 @@ private fun GoogleTvDPad(
                                         change.consume()
                                     }
                                 } finally {
+                                    holdJob.cancel()
+                                    if (holdCrossed) {
+                                        view.performRemoteHaptic(RemoteHaptic.ReleaseAfterHold, currentHapticsEnabled)
+                                    }
                                     if (activeZone == zone) {
                                         activeZone = null
                                     }
@@ -1505,13 +1579,17 @@ private fun GoogleTvDPad(
                             }
                         },
                         onPressStart = {
-                            if (currentHapticsEnabled) {
-                                view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
-                            }
+                            view.performRemoteHaptic(RemoteHaptic.Confirm, currentHapticsEnabled)
                             currentOnAction(
                                 Remotemessage.RemoteKeyCode.KEYCODE_DPAD_CENTER,
                                 Remotemessage.RemoteDirection.START_LONG
                             )
+                        },
+                        onHoldThreshold = {
+                            view.performRemoteHaptic(RemoteHaptic.LongPressThreshold, currentHapticsEnabled)
+                        },
+                        onReleaseAfterHold = {
+                            view.performRemoteHaptic(RemoteHaptic.ReleaseAfterHold, currentHapticsEnabled)
                         },
                         onPressEnd = {
                             currentOnAction(
@@ -1520,9 +1598,7 @@ private fun GoogleTvDPad(
                             )
                         },
                         onAccessibilityClick = {
-                            if (currentHapticsEnabled) {
-                                view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
-                            }
+                            view.performRemoteHaptic(RemoteHaptic.Confirm, currentHapticsEnabled)
                             currentOnAction(
                                 Remotemessage.RemoteKeyCode.KEYCODE_DPAD_CENTER,
                                 Remotemessage.RemoteDirection.SHORT
@@ -1705,11 +1781,11 @@ private fun TouchpadPanel(
     onAction: (Remotemessage.RemoteKeyCode, Remotemessage.RemoteDirection) -> Unit,
 ) {
     val view = androidx.compose.ui.platform.LocalView.current
+    val coroutineScope = rememberCoroutineScope()
     val currentOnAction by rememberUpdatedState(onAction)
     val currentHapticsEnabled by rememberUpdatedState(hapticsEnabled)
     var dragOffset by remember { mutableStateOf(Offset.Zero) }
     var isTouchActive by remember { mutableStateOf(false) }
-    val coroutineScope = rememberCoroutineScope()
     val dotScale by animateFloatAsState(
         targetValue = if (isTouchActive) 1.15f else 1f,
         label = "touchpadDot"
@@ -1762,9 +1838,7 @@ private fun TouchpadPanel(
                         ) {
                             isCenterLongPress = true
                             activeKey = Remotemessage.RemoteKeyCode.KEYCODE_DPAD_CENTER
-                            if (currentHapticsEnabled) {
-                                view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-                            }
+                            view.performRemoteHaptic(RemoteHaptic.LongPressThreshold, currentHapticsEnabled)
                             currentOnAction(
                                 Remotemessage.RemoteKeyCode.KEYCODE_DPAD_CENTER,
                                 Remotemessage.RemoteDirection.START_LONG
@@ -1785,9 +1859,7 @@ private fun TouchpadPanel(
                                     abs(totalDrag.x) < TouchpadConfig.LOCK_THRESHOLD_PX &&
                                     abs(totalDrag.y) < TouchpadConfig.LOCK_THRESHOLD_PX
                                 ) {
-                                    if (currentHapticsEnabled) {
-                                        view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
-                                    }
+                                    view.performRemoteHaptic(RemoteHaptic.Confirm, currentHapticsEnabled)
                                     currentOnAction(
                                         Remotemessage.RemoteKeyCode.KEYCODE_DPAD_CENTER,
                                         Remotemessage.RemoteDirection.SHORT
@@ -1819,9 +1891,7 @@ private fun TouchpadPanel(
                                     }
                                     activeKey = dir
                                     tempDrag = Offset.Zero
-                                    if (currentHapticsEnabled) {
-                                        view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
-                                    }
+                                    view.performRemoteHaptic(RemoteHaptic.SwipeLock, currentHapticsEnabled)
                                     currentOnAction(dir, Remotemessage.RemoteDirection.START_LONG)
                                 }
                             } else {
@@ -1845,9 +1915,7 @@ private fun TouchpadPanel(
                                             currentOnAction(currentDir, Remotemessage.RemoteDirection.END_LONG)
                                             activeKey = newDir
                                             tempDrag = Offset.Zero
-                                            if (currentHapticsEnabled) {
-                                                view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
-                                            }
+                                            view.performRemoteHaptic(RemoteHaptic.SwipeLock, currentHapticsEnabled)
                                             currentOnAction(newDir, Remotemessage.RemoteDirection.START_LONG)
                                         }
                                     }
@@ -1870,6 +1938,11 @@ private fun TouchpadPanel(
                         }
                     } finally {
                         holdTimerJob.cancel()
+                        if (isCenterLongPress) {
+                            view.performRemoteHaptic(RemoteHaptic.ReleaseAfterHold, currentHapticsEnabled)
+                        } else if (activeKey != null) {
+                            view.performRemoteHaptic(RemoteHaptic.GestureEnd, currentHapticsEnabled)
+                        }
                         activeKey?.let { key ->
                             currentOnAction(key, Remotemessage.RemoteDirection.END_LONG)
                         }
@@ -1985,6 +2058,8 @@ private fun NumberPadPanel(
 @Composable
 private fun PowerRow(
     onPressStart: () -> Unit,
+    onHoldThreshold: (() -> Unit)? = null,
+    onReleaseAfterHold: (() -> Unit)? = null,
     onPressEnd: () -> Unit,
     onAccessibilityClick: () -> Unit,
     actionIconSize: Dp
@@ -2010,6 +2085,8 @@ private fun PowerRow(
                     contentDescription = "Power",
                     onPressedChange = { pressed = it },
                     onPressStart = onPressStart,
+                    onHoldThreshold = onHoldThreshold,
+                    onReleaseAfterHold = onReleaseAfterHold,
                     onPressEnd = onPressEnd,
                     onAccessibilityClick = onAccessibilityClick
                 ),
@@ -2037,14 +2114,19 @@ internal fun Modifier.pressAndHoldKey(
     contentDescription: String? = null,
     onPressedChange: (Boolean) -> Unit = {},
     onPressStart: () -> Unit,
+    onHoldThreshold: (() -> Unit)? = null,
+    onReleaseAfterHold: (() -> Unit)? = null,
     onPressEnd: () -> Unit,
     onAccessibilityClick: () -> Unit = {
         onPressStart()
         onPressEnd()
     },
 ): Modifier {
+    val scope = rememberCoroutineScope()
     val currentOnPressedChange by rememberUpdatedState(onPressedChange)
     val currentOnPressStart by rememberUpdatedState(onPressStart)
+    val currentOnHoldThreshold by rememberUpdatedState(onHoldThreshold)
+    val currentOnReleaseAfterHold by rememberUpdatedState(onReleaseAfterHold)
     val currentOnPressEnd by rememberUpdatedState(onPressEnd)
     val currentOnAccessibilityClick by rememberUpdatedState(onAccessibilityClick)
 
@@ -2068,6 +2150,16 @@ internal fun Modifier.pressAndHoldKey(
                 down.consume()
                 currentOnPressedChange(true)
                 currentOnPressStart()
+                var holdCrossed = false
+                val holdJob = if (currentOnHoldThreshold != null || currentOnReleaseAfterHold != null) {
+                    scope.launch {
+                        delay(viewConfiguration.longPressTimeoutMillis)
+                        holdCrossed = true
+                        currentOnHoldThreshold?.invoke()
+                    }
+                } else {
+                    null
+                }
                 try {
                     while (true) {
                         val event = awaitPointerEvent()
@@ -2085,6 +2177,10 @@ internal fun Modifier.pressAndHoldKey(
                         change.consume()
                     }
                 } finally {
+                    holdJob?.cancel()
+                    if (holdCrossed) {
+                        currentOnReleaseAfterHold?.invoke()
+                    }
                     currentOnPressedChange(false)
                     currentOnPressEnd()
                 }
