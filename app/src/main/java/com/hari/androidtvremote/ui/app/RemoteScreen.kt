@@ -18,6 +18,8 @@ import kotlin.math.sin
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -79,13 +81,17 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -98,6 +104,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
@@ -234,6 +245,16 @@ fun RemoteScreen(
             showKeyboardDialog = true
         } else {
             onRequireConnection()
+        }
+    }
+
+    val currentOnReleaseActiveKey by rememberUpdatedState(onReleaseActiveKey)
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
+        currentOnReleaseActiveKey()
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            currentOnReleaseActiveKey()
         }
     }
 
@@ -1768,4 +1789,65 @@ private fun PowerRow(
             )
         }
     }
+}
+
+@Composable
+internal fun Modifier.pressAndHoldKey(
+    enabled: Boolean = true,
+    contentDescription: String? = null,
+    onPressedChange: (Boolean) -> Unit = {},
+    onPressStart: () -> Unit,
+    onPressEnd: () -> Unit,
+    onAccessibilityClick: () -> Unit = {
+        onPressStart()
+        onPressEnd()
+    },
+): Modifier {
+    val currentOnPressedChange by rememberUpdatedState(onPressedChange)
+    val currentOnPressStart by rememberUpdatedState(onPressStart)
+    val currentOnPressEnd by rememberUpdatedState(onPressEnd)
+    val currentOnAccessibilityClick by rememberUpdatedState(onAccessibilityClick)
+
+    return this
+        .semantics {
+            role = Role.Button
+            if (contentDescription != null) {
+                this.contentDescription = contentDescription
+            }
+            if (enabled) {
+                onClick {
+                    currentOnAccessibilityClick()
+                    true
+                }
+            }
+        }
+        .pointerInput(enabled) {
+            if (!enabled) return@pointerInput
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                down.consume()
+                currentOnPressedChange(true)
+                currentOnPressStart()
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed || change.isConsumed) {
+                            change.consume()
+                            break
+                        }
+                        val pos = change.position
+                        val outOfBounds = pos.x < 0f || pos.y < 0f ||
+                            pos.x > size.width.toFloat() || pos.y > size.height.toFloat()
+                        if (outOfBounds) {
+                            break
+                        }
+                        change.consume()
+                    }
+                } finally {
+                    currentOnPressedChange(false)
+                    currentOnPressEnd()
+                }
+            }
+        }
 }

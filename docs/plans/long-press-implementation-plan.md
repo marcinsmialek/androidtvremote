@@ -23,7 +23,7 @@ Guidelines: [AGENTS.md](../../AGENTS.md)
   - Verify: `./gradlew testDebugUnitTest assembleDebug`
   - Commit: `feat(remote): support START_LONG/END_LONG with FIFO ordering and stuck-key guard`
 
-- [ ] **Stage 2: Reusable `pressAndHoldKey` Modifier & Lifecycle Guard**
+- [x] **Stage 2: Reusable `pressAndHoldKey` Modifier & Lifecycle Guard**
   - Files:
     - `app/src/main/java/com/hari/androidtvremote/ui/app/RemoteScreen.kt`
   - Tasks:
