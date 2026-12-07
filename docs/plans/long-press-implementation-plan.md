@@ -54,7 +54,7 @@ Guidelines: [AGENTS.md](../../AGENTS.md)
   - Verify: `./gradlew testDebugUnitTest assembleDebug`
   - Commit: `feat(remote): enable long-press on volume, channel, power, media, and nav buttons`
 
-- [ ] **Stage 5: Unit Tests & Full Verification**
+- [x] **Stage 5: Unit Tests & Full Verification**
   - Files:
     - `app/src/test/java/com/hari/androidtvremote/RemoteKeyLongPressTest.kt`
   - Tasks:

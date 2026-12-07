@@ -1626,7 +1626,7 @@ private fun DirectionalZone(
     }
 }
 
-private enum class DPadZone(
+internal enum class DPadZone(
     val startAngle: Float,
     val keyCode: Remotemessage.RemoteKeyCode,
 ) {
@@ -1640,7 +1640,7 @@ private enum class DPadZone(
         get() = directionalSectorShape(startAngle)
 }
 
-private fun resolveRingZone(offset: Offset, width: Float, height: Float): DPadZone? {
+internal fun resolveRingZone(offset: Offset, width: Float, height: Float): DPadZone? {
     val dx = offset.x - width / 2f
     val dy = offset.y - height / 2f
     val outerRadius = minOf(width, height) / 2f
@@ -1807,7 +1807,8 @@ private fun TouchpadPanel(
                             val ax = abs(tempDrag.x)
                             val ay = abs(tempDrag.y)
 
-                            if (activeKey == null) {
+                            val currentDir = activeKey
+                            if (currentDir == null) {
                                 if (ax >= TouchpadConfig.LOCK_THRESHOLD_PX || ay >= TouchpadConfig.LOCK_THRESHOLD_PX) {
                                     holdTimerJob.cancel()
                                     val dir = when {
@@ -1824,7 +1825,6 @@ private fun TouchpadPanel(
                                     currentOnAction(dir, Remotemessage.RemoteDirection.START_LONG)
                                 }
                             } else {
-                                val currentDir = activeKey ?: continue
                                 val isOppositeOrDifferent = when (currentDir) {
                                     Remotemessage.RemoteKeyCode.KEYCODE_DPAD_RIGHT -> tempDrag.x < 0 && ax >= ay
                                     Remotemessage.RemoteKeyCode.KEYCODE_DPAD_LEFT -> tempDrag.x > 0 && ax >= ay
