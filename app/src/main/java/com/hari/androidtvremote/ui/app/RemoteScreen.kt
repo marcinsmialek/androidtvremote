@@ -20,8 +20,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -127,6 +125,7 @@ import com.hari.androidtvremote.androidLib.remote.Remotemessage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -344,7 +343,7 @@ fun RemoteScreen(
                             stageHeight = padStageHeight,
                             isConnected = isConnected,
                             hapticsEnabled = hapticsEnabled,
-                            onAction = { key -> onRemoteKey(key, Remotemessage.RemoteDirection.SHORT) }
+                            onAction = onRemoteKey
                         )
 //                        RemotePageIndicator(
 //                            isSecondarySelected = isNumberPadVisible
@@ -479,7 +478,7 @@ private fun RemotePadStage(
     stageHeight: Dp,
     isConnected: Boolean,
     hapticsEnabled: Boolean,
-    onAction: (Remotemessage.RemoteKeyCode) -> Unit,
+    onAction: (Remotemessage.RemoteKeyCode, Remotemessage.RemoteDirection) -> Unit,
 ) {
     val view = androidx.compose.ui.platform.LocalView.current
     BoxWithConstraints(
@@ -513,7 +512,7 @@ private fun RemotePadStage(
                         if (hapticsEnabled) {
                             view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
                         }
-                        onAction(key)
+                        onAction(key, Remotemessage.RemoteDirection.SHORT)
                     }
                 )
             }
@@ -1147,10 +1146,11 @@ private fun KeyboardDialog(
 private fun GoogleTvDPad(
     size: Dp,
     hapticsEnabled: Boolean,
-    onAction: (Remotemessage.RemoteKeyCode) -> Unit,
+    onAction: (Remotemessage.RemoteKeyCode, Remotemessage.RemoteDirection) -> Unit,
 ) {
     val view = androidx.compose.ui.platform.LocalView.current
-    val scope = rememberCoroutineScope()
+    val currentOnAction by rememberUpdatedState(onAction)
+    val currentHapticsEnabled by rememberUpdatedState(hapticsEnabled)
     var activeZone by remember { mutableStateOf<DPadZone?>(null) }
     val padScale by animateFloatAsState(
         targetValue = if (activeZone != null) 0.985f else 1f,
@@ -1161,20 +1161,6 @@ private fun GoogleTvDPad(
     val edgeOffset = if (size < 260.dp) 20.dp else 28.dp
     val sideOffset = if (size < 260.dp) 18.dp else 26.dp
     val edgeBubbleSize = if (size < 260.dp) 30.dp else 34.dp
-
-    fun activate(zone: DPadZone, key: Remotemessage.RemoteKeyCode) {
-        activeZone = zone
-        if (hapticsEnabled) {
-            view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
-        }
-        onAction(key)
-        scope.launch {
-            delay(160)
-            if (activeZone == zone) {
-                activeZone = null
-            }
-        }
-    }
 
     Box(
         modifier = Modifier.fillMaxWidth(),
@@ -1205,6 +1191,46 @@ private fun GoogleTvDPad(
                                 )
                             )
                         )
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val zone = resolveRingZone(
+                                    down.position,
+                                    this.size.width.toFloat(),
+                                    this.size.height.toFloat()
+                                ) ?: return@awaitEachGesture
+                                down.consume()
+                                activeZone = zone
+                                if (currentHapticsEnabled) {
+                                    view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                                }
+                                currentOnAction(zone.keyCode, Remotemessage.RemoteDirection.START_LONG)
+                                try {
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!change.pressed || change.isConsumed) {
+                                            change.consume()
+                                            break
+                                        }
+                                        val currentZone = resolveRingZone(
+                                            change.position,
+                                            this.size.width.toFloat(),
+                                            this.size.height.toFloat()
+                                        )
+                                        if (currentZone != zone) {
+                                            break
+                                        }
+                                        change.consume()
+                                    }
+                                } finally {
+                                    if (activeZone == zone) {
+                                        activeZone = null
+                                    }
+                                    currentOnAction(zone.keyCode, Remotemessage.RemoteDirection.END_LONG)
+                                }
+                            }
+                        }
                 ) {
                     Canvas(modifier = Modifier.matchParentSize()) {
                         val outerRadius = size.value / 2f
@@ -1237,13 +1263,7 @@ private fun GoogleTvDPad(
                         },
                         iconAlignment = Alignment.TopCenter,
                         iconOffsetY = edgeOffset,
-                        bubbleSize = edgeBubbleSize,
-                        onClick = {
-                            activate(
-                                DPadZone.Up,
-                                Remotemessage.RemoteKeyCode.KEYCODE_DPAD_UP
-                            )
-                        }
+                        bubbleSize = edgeBubbleSize
                     )
                     DirectionalZone(
                         modifier = Modifier.matchParentSize(),
@@ -1257,13 +1277,7 @@ private fun GoogleTvDPad(
                         },
                         iconAlignment = Alignment.CenterEnd,
                         iconOffsetX = sideOffset * -1f,
-                        bubbleSize = edgeBubbleSize,
-                        onClick = {
-                            activate(
-                                DPadZone.Right,
-                                Remotemessage.RemoteKeyCode.KEYCODE_DPAD_RIGHT
-                            )
-                        }
+                        bubbleSize = edgeBubbleSize
                     )
                     DirectionalZone(
                         modifier = Modifier.matchParentSize(),
@@ -1274,13 +1288,7 @@ private fun GoogleTvDPad(
                         },
                         iconAlignment = Alignment.BottomCenter,
                         iconOffsetY = edgeOffset * -1f,
-                        bubbleSize = edgeBubbleSize,
-                        onClick = {
-                            activate(
-                                DPadZone.Down,
-                                Remotemessage.RemoteKeyCode.KEYCODE_DPAD_DOWN
-                            )
-                        }
+                        bubbleSize = edgeBubbleSize
                     )
                     DirectionalZone(
                         modifier = Modifier.matchParentSize(),
@@ -1291,13 +1299,7 @@ private fun GoogleTvDPad(
                         },
                         iconAlignment = Alignment.CenterStart,
                         iconOffsetX = sideOffset,
-                        bubbleSize = edgeBubbleSize,
-                        onClick = {
-                            activate(
-                                DPadZone.Left,
-                                Remotemessage.RemoteKeyCode.KEYCODE_DPAD_LEFT
-                            )
-                        }
+                        bubbleSize = edgeBubbleSize
                     )
                 }
             }
@@ -1313,9 +1315,42 @@ private fun GoogleTvDPad(
                     .size(size * 0.41f)
                     .scale(centerScale)
                     .clip(CircleShape)
-                    .clickable {
-                        activate(DPadZone.Center, Remotemessage.RemoteKeyCode.KEYCODE_DPAD_CENTER)
-                    },
+                    .pressAndHoldKey(
+                        contentDescription = "OK",
+                        onPressedChange = { pressed ->
+                            activeZone = if (pressed) {
+                                DPadZone.Center
+                            } else if (activeZone == DPadZone.Center) {
+                                null
+                            } else {
+                                activeZone
+                            }
+                        },
+                        onPressStart = {
+                            if (currentHapticsEnabled) {
+                                view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                            }
+                            currentOnAction(
+                                Remotemessage.RemoteKeyCode.KEYCODE_DPAD_CENTER,
+                                Remotemessage.RemoteDirection.START_LONG
+                            )
+                        },
+                        onPressEnd = {
+                            currentOnAction(
+                                Remotemessage.RemoteKeyCode.KEYCODE_DPAD_CENTER,
+                                Remotemessage.RemoteDirection.END_LONG
+                            )
+                        },
+                        onAccessibilityClick = {
+                            if (currentHapticsEnabled) {
+                                view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                            }
+                            currentOnAction(
+                                Remotemessage.RemoteKeyCode.KEYCODE_DPAD_CENTER,
+                                Remotemessage.RemoteDirection.SHORT
+                            )
+                        }
+                    ),
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surface,
                 tonalElevation = 8.dp,
@@ -1352,7 +1387,6 @@ private fun DirectionalZone(
     modifier: Modifier = Modifier,
     zone: DPadZone,
     activeZone: DPadZone?,
-    onClick: () -> Unit,
     icon: @Composable () -> Unit,
     iconAlignment: Alignment,
     iconOffsetX: Dp = 0.dp,
@@ -1384,7 +1418,6 @@ private fun DirectionalZone(
                     )
                 )
             )
-            .clickable(onClick = onClick)
     ) {
         Box(
             modifier = Modifier
@@ -1415,15 +1448,36 @@ private fun DirectionalZone(
     }
 }
 
-private enum class DPadZone(val startAngle: Float) {
-    Up(225f),
-    Right(315f),
-    Down(45f),
-    Left(135f),
-    Center(0f);
+private enum class DPadZone(
+    val startAngle: Float,
+    val keyCode: Remotemessage.RemoteKeyCode,
+) {
+    Up(225f, Remotemessage.RemoteKeyCode.KEYCODE_DPAD_UP),
+    Right(315f, Remotemessage.RemoteKeyCode.KEYCODE_DPAD_RIGHT),
+    Down(45f, Remotemessage.RemoteKeyCode.KEYCODE_DPAD_DOWN),
+    Left(135f, Remotemessage.RemoteKeyCode.KEYCODE_DPAD_LEFT),
+    Center(0f, Remotemessage.RemoteKeyCode.KEYCODE_DPAD_CENTER);
 
     val shape
         get() = directionalSectorShape(startAngle)
+}
+
+private fun resolveRingZone(offset: Offset, width: Float, height: Float): DPadZone? {
+    val dx = offset.x - width / 2f
+    val dy = offset.y - height / 2f
+    val outerRadius = minOf(width, height) / 2f
+    val innerRadius = outerRadius * 0.40f
+    val distSq = dx * dx + dy * dy
+    if (distSq < innerRadius * innerRadius || distSq > outerRadius * outerRadius) {
+        return null
+    }
+    val degrees = (Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())) + 360.0) % 360.0
+    return when {
+        degrees in 225.0..<315.0 -> DPadZone.Up
+        degrees in 45.0..<135.0 -> DPadZone.Down
+        degrees in 135.0..<225.0 -> DPadZone.Left
+        else -> DPadZone.Right
+    }
 }
 
 private fun directionalSectorShape(
@@ -1462,9 +1516,6 @@ private fun directionalSectorShape(
 // ── Continuous hold-swipe tuning constants (exposed for easy adjustments) ────
 private object TouchpadConfig {
     const val LOCK_THRESHOLD_PX = 25f        // px before direction is committed
-    const val NAVIGATION_STEP_PX = 80f       // px of drag = 1 key press
-    const val INITIAL_REPEAT_DELAY_MS = 350L  // delay before repeat starts
-    const val REPEAT_INTERVAL_MS = 160L      // smooth repeat interval
 }
 
 @Composable
@@ -1473,9 +1524,11 @@ private fun TouchpadPanel(
     height: Dp,
     isConnected: Boolean,
     hapticsEnabled: Boolean,
-    onAction: (Remotemessage.RemoteKeyCode) -> Unit,
+    onAction: (Remotemessage.RemoteKeyCode, Remotemessage.RemoteDirection) -> Unit,
 ) {
     val view = androidx.compose.ui.platform.LocalView.current
+    val currentOnAction by rememberUpdatedState(onAction)
+    val currentHapticsEnabled by rememberUpdatedState(hapticsEnabled)
     var dragOffset by remember { mutableStateOf(Offset.Zero) }
     var isTouchActive by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
@@ -1484,14 +1537,8 @@ private fun TouchpadPanel(
         label = "touchpadDot"
     )
 
-    // Remember continuous swipe repeat job at composable level to cancel it on connection loss
-    var repeatJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-
-    // Cancel running hold-swipe coroutine when connection is lost
     LaunchedEffect(isConnected) {
         if (!isConnected) {
-            repeatJob?.cancel()
-            repeatJob = null
             isTouchActive = false
             dragOffset = Offset.Zero
         }
@@ -1516,147 +1563,141 @@ private fun TouchpadPanel(
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
                 shape = RoundedCornerShape(34.dp)
             )
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onPress = {
-                        isTouchActive = true
-                        tryAwaitRelease()
-                        dragOffset = Offset.Zero
-                        isTouchActive = false
-                    },
-                    onTap = {
-                        if (hapticsEnabled) {
-                            view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
-                        }
-                        onAction(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_CENTER)
-                    }
-                )
-            }
             .pointerInput(isConnected) {
-                var lockedDirection: Remotemessage.RemoteKeyCode? = null
-                var tempDrag = Offset.Zero
-                var totalDrag = Offset.Zero
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    if (!isConnected) return@awaitEachGesture
+                    down.consume()
+                    isTouchActive = true
+                    dragOffset = Offset.Zero
 
-                fun fireKey(direction: Remotemessage.RemoteKeyCode) {
-                    if (isConnected) {
-                        if (hapticsEnabled) {
-                            view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                    var activeKey: Remotemessage.RemoteKeyCode? = null
+                    var isCenterLongPress = false
+                    var tempDrag = Offset.Zero
+                    var totalDrag = Offset.Zero
+
+                    val holdTimerJob = coroutineScope.launch {
+                        delay(viewConfiguration.longPressTimeoutMillis)
+                        if (activeKey == null &&
+                            abs(totalDrag.x) < TouchpadConfig.LOCK_THRESHOLD_PX &&
+                            abs(totalDrag.y) < TouchpadConfig.LOCK_THRESHOLD_PX
+                        ) {
+                            isCenterLongPress = true
+                            activeKey = Remotemessage.RemoteKeyCode.KEYCODE_DPAD_CENTER
+                            if (currentHapticsEnabled) {
+                                view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                            }
+                            currentOnAction(
+                                Remotemessage.RemoteKeyCode.KEYCODE_DPAD_CENTER,
+                                Remotemessage.RemoteDirection.START_LONG
+                            )
                         }
-                        onAction(direction)
                     }
-                }
 
-                fun startRepeatCoroutine(direction: Remotemessage.RemoteKeyCode) {
-                    repeatJob?.cancel()
-                    repeatJob = coroutineScope.launch {
-                        delay(TouchpadConfig.INITIAL_REPEAT_DELAY_MS)
+                    try {
                         while (true) {
-                            fireKey(direction)
-                            delay(TouchpadConfig.REPEAT_INTERVAL_MS)
-                        }
-                    }
-                }
-
-                detectDragGestures(
-                    onDragStart = {
-                        if (!isConnected) return@detectDragGestures
-                        lockedDirection = null
-                        tempDrag = Offset.Zero
-                        totalDrag = Offset.Zero
-                        isTouchActive = true
-                        dragOffset = Offset.Zero
-                        repeatJob?.cancel()
-                        repeatJob = null
-                    },
-                    onDragCancel = {
-                        repeatJob?.cancel()
-                        repeatJob = null
-                        lockedDirection = null
-                        tempDrag = Offset.Zero
-                        dragOffset = Offset.Zero
-                        isTouchActive = false
-                    },
-                    onDragEnd = {
-                        repeatJob?.cancel()
-                        repeatJob = null
-                        // If no direction was locked (micro-tap), treat as center click
-                        if (lockedDirection == null && kotlin.math.abs(totalDrag.x) < TouchpadConfig.LOCK_THRESHOLD_PX && kotlin.math.abs(totalDrag.y) < TouchpadConfig.LOCK_THRESHOLD_PX) {
-                            fireKey(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_CENTER)
-                        }
-                        lockedDirection = null
-                        tempDrag = Offset.Zero
-                        dragOffset = Offset.Zero
-                        isTouchActive = false
-                    }
-                ) { change, dragAmount ->
-                    if (!isConnected) {
-                        change.consume()
-                        return@detectDragGestures
-                    }
-                    change.consume()
-                    dragOffset += dragAmount
-                    totalDrag += dragAmount
-                    tempDrag += dragAmount
-
-                    val ax = kotlin.math.abs(tempDrag.x)
-                    val ay = kotlin.math.abs(tempDrag.y)
-
-                    if (lockedDirection == null) {
-                        // ── Lock initial direction ────────────────────────────────
-                        if (ax >= TouchpadConfig.LOCK_THRESHOLD_PX || ay >= TouchpadConfig.LOCK_THRESHOLD_PX) {
-                            val dir = when {
-                                ax >= ay && tempDrag.x > 0 -> Remotemessage.RemoteKeyCode.KEYCODE_DPAD_RIGHT
-                                ax >= ay && tempDrag.x < 0 -> Remotemessage.RemoteKeyCode.KEYCODE_DPAD_LEFT
-                                tempDrag.y > 0            -> Remotemessage.RemoteKeyCode.KEYCODE_DPAD_DOWN
-                                else                        -> Remotemessage.RemoteKeyCode.KEYCODE_DPAD_UP
-                            }
-                            lockedDirection = dir
-                            tempDrag = Offset.Zero
-                            fireKey(dir)
-                            startRepeatCoroutine(dir)
-                        }
-                    } else {
-                        // ── Check for direction switch while holding ──────────────
-                        val currentDir = lockedDirection!!
-                        val isOppositeOrDifferent = when (currentDir) {
-                            Remotemessage.RemoteKeyCode.KEYCODE_DPAD_RIGHT -> tempDrag.x < 0 && ax >= ay
-                            Remotemessage.RemoteKeyCode.KEYCODE_DPAD_LEFT  -> tempDrag.x > 0 && ax >= ay
-                            Remotemessage.RemoteKeyCode.KEYCODE_DPAD_DOWN  -> tempDrag.y < 0 && ay > ax
-                            else                                            -> tempDrag.y > 0 && ay > ax
-                        } || (ax >= TouchpadConfig.LOCK_THRESHOLD_PX && ax >= ay && (currentDir == Remotemessage.RemoteKeyCode.KEYCODE_DPAD_UP || currentDir == Remotemessage.RemoteKeyCode.KEYCODE_DPAD_DOWN))
-                           || (ay >= TouchpadConfig.LOCK_THRESHOLD_PX && ay > ax && (currentDir == Remotemessage.RemoteKeyCode.KEYCODE_DPAD_LEFT || currentDir == Remotemessage.RemoteKeyCode.KEYCODE_DPAD_RIGHT))
-
-                        if (isOppositeOrDifferent) {
-                            if (ax >= TouchpadConfig.LOCK_THRESHOLD_PX || ay >= TouchpadConfig.LOCK_THRESHOLD_PX) {
-                                val newDir = when {
-                                    ax >= ay && tempDrag.x > 0 -> Remotemessage.RemoteKeyCode.KEYCODE_DPAD_RIGHT
-                                    ax >= ay && tempDrag.x < 0 -> Remotemessage.RemoteKeyCode.KEYCODE_DPAD_LEFT
-                                    tempDrag.y > 0            -> Remotemessage.RemoteKeyCode.KEYCODE_DPAD_DOWN
-                                    else                        -> Remotemessage.RemoteKeyCode.KEYCODE_DPAD_UP
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed || change.isConsumed) {
+                                val releasedNormally = !change.pressed && !change.isConsumed
+                                change.consume()
+                                holdTimerJob.cancel()
+                                if (releasedNormally &&
+                                    activeKey == null &&
+                                    abs(totalDrag.x) < TouchpadConfig.LOCK_THRESHOLD_PX &&
+                                    abs(totalDrag.y) < TouchpadConfig.LOCK_THRESHOLD_PX
+                                ) {
+                                    if (currentHapticsEnabled) {
+                                        view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                                    }
+                                    currentOnAction(
+                                        Remotemessage.RemoteKeyCode.KEYCODE_DPAD_CENTER,
+                                        Remotemessage.RemoteDirection.SHORT
+                                    )
                                 }
-                                if (newDir != currentDir) {
-                                    lockedDirection = newDir
+                                break
+                            }
+
+                            val dragAmount = change.position - change.previousPosition
+                            change.consume()
+                            if (isCenterLongPress) continue
+
+                            dragOffset += dragAmount
+                            totalDrag += dragAmount
+                            tempDrag += dragAmount
+
+                            val ax = abs(tempDrag.x)
+                            val ay = abs(tempDrag.y)
+
+                            if (activeKey == null) {
+                                if (ax >= TouchpadConfig.LOCK_THRESHOLD_PX || ay >= TouchpadConfig.LOCK_THRESHOLD_PX) {
+                                    holdTimerJob.cancel()
+                                    val dir = when {
+                                        ax >= ay && tempDrag.x > 0 -> Remotemessage.RemoteKeyCode.KEYCODE_DPAD_RIGHT
+                                        ax >= ay && tempDrag.x < 0 -> Remotemessage.RemoteKeyCode.KEYCODE_DPAD_LEFT
+                                        tempDrag.y > 0 -> Remotemessage.RemoteKeyCode.KEYCODE_DPAD_DOWN
+                                        else -> Remotemessage.RemoteKeyCode.KEYCODE_DPAD_UP
+                                    }
+                                    activeKey = dir
                                     tempDrag = Offset.Zero
-                                    fireKey(newDir)
-                                    startRepeatCoroutine(newDir)
+                                    if (currentHapticsEnabled) {
+                                        view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                                    }
+                                    currentOnAction(dir, Remotemessage.RemoteDirection.START_LONG)
                                 }
-                            }
-                        } else {
-                            // If they are moving further in the same direction, keep sensitivity high by zeroing perpendicular drift
-                            val isSameDirection = when (currentDir) {
-                                Remotemessage.RemoteKeyCode.KEYCODE_DPAD_RIGHT -> tempDrag.x > 0
-                                Remotemessage.RemoteKeyCode.KEYCODE_DPAD_LEFT  -> tempDrag.x < 0
-                                Remotemessage.RemoteKeyCode.KEYCODE_DPAD_DOWN  -> tempDrag.y > 0
-                                else                                            -> tempDrag.y < 0
-                            }
-                            if (isSameDirection) {
-                                tempDrag = when (currentDir) {
-                                    Remotemessage.RemoteKeyCode.KEYCODE_DPAD_RIGHT,
-                                    Remotemessage.RemoteKeyCode.KEYCODE_DPAD_LEFT  -> Offset(tempDrag.x, 0f)
-                                    else -> Offset(0f, tempDrag.y)
+                            } else {
+                                val currentDir = activeKey ?: continue
+                                val isOppositeOrDifferent = when (currentDir) {
+                                    Remotemessage.RemoteKeyCode.KEYCODE_DPAD_RIGHT -> tempDrag.x < 0 && ax >= ay
+                                    Remotemessage.RemoteKeyCode.KEYCODE_DPAD_LEFT -> tempDrag.x > 0 && ax >= ay
+                                    Remotemessage.RemoteKeyCode.KEYCODE_DPAD_DOWN -> tempDrag.y < 0 && ay > ax
+                                    else -> tempDrag.y > 0 && ay > ax
+                                } || (ax >= TouchpadConfig.LOCK_THRESHOLD_PX && ax >= ay && (currentDir == Remotemessage.RemoteKeyCode.KEYCODE_DPAD_UP || currentDir == Remotemessage.RemoteKeyCode.KEYCODE_DPAD_DOWN))
+                                    || (ay >= TouchpadConfig.LOCK_THRESHOLD_PX && ay > ax && (currentDir == Remotemessage.RemoteKeyCode.KEYCODE_DPAD_LEFT || currentDir == Remotemessage.RemoteKeyCode.KEYCODE_DPAD_RIGHT))
+
+                                if (isOppositeOrDifferent) {
+                                    if (ax >= TouchpadConfig.LOCK_THRESHOLD_PX || ay >= TouchpadConfig.LOCK_THRESHOLD_PX) {
+                                        val newDir = when {
+                                            ax >= ay && tempDrag.x > 0 -> Remotemessage.RemoteKeyCode.KEYCODE_DPAD_RIGHT
+                                            ax >= ay && tempDrag.x < 0 -> Remotemessage.RemoteKeyCode.KEYCODE_DPAD_LEFT
+                                            tempDrag.y > 0 -> Remotemessage.RemoteKeyCode.KEYCODE_DPAD_DOWN
+                                            else -> Remotemessage.RemoteKeyCode.KEYCODE_DPAD_UP
+                                        }
+                                        if (newDir != currentDir) {
+                                            currentOnAction(currentDir, Remotemessage.RemoteDirection.END_LONG)
+                                            activeKey = newDir
+                                            tempDrag = Offset.Zero
+                                            if (currentHapticsEnabled) {
+                                                view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                                            }
+                                            currentOnAction(newDir, Remotemessage.RemoteDirection.START_LONG)
+                                        }
+                                    }
+                                } else {
+                                    val isSameDirection = when (currentDir) {
+                                        Remotemessage.RemoteKeyCode.KEYCODE_DPAD_RIGHT -> tempDrag.x > 0
+                                        Remotemessage.RemoteKeyCode.KEYCODE_DPAD_LEFT -> tempDrag.x < 0
+                                        Remotemessage.RemoteKeyCode.KEYCODE_DPAD_DOWN -> tempDrag.y > 0
+                                        else -> tempDrag.y < 0
+                                    }
+                                    if (isSameDirection) {
+                                        tempDrag = when (currentDir) {
+                                            Remotemessage.RemoteKeyCode.KEYCODE_DPAD_RIGHT,
+                                            Remotemessage.RemoteKeyCode.KEYCODE_DPAD_LEFT -> Offset(tempDrag.x, 0f)
+                                            else -> Offset(0f, tempDrag.y)
+                                        }
+                                    }
                                 }
                             }
                         }
+                    } finally {
+                        holdTimerJob.cancel()
+                        activeKey?.let { key ->
+                            currentOnAction(key, Remotemessage.RemoteDirection.END_LONG)
+                        }
+                        activeKey = null
+                        dragOffset = Offset.Zero
+                        isTouchActive = false
                     }
                 }
             },

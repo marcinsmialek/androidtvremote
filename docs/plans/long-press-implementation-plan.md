@@ -32,7 +32,7 @@ Guidelines: [AGENTS.md](../../AGENTS.md)
   - Verify: `./gradlew testDebugUnitTest assembleDebug`
   - Commit: `feat(remote): add pressAndHoldKey gesture modifier and lifecycle release guard`
 
-- [ ] **Stage 3: D-Pad Polar Hit-Test & Unified Touchpad Native Long-Press**
+- [x] **Stage 3: D-Pad Polar Hit-Test & Unified Touchpad Native Long-Press**
   - Files:
     - `app/src/main/java/com/hari/androidtvremote/ui/app/RemoteScreen.kt`
   - Tasks:
