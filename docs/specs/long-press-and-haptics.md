@@ -99,17 +99,20 @@ Targets modern Android phones with precise LRA actuators using `View.performHapt
 
 ### Context-Matched Haptic Palette
 
-| Control Context | Press-Down | Hold Threshold (`longPressTimeoutMillis`) | Post-Hold Release (only if held) |
+| Control Context | Press-Down | Hold Feedback (`longPressTimeoutMillis`+) | Post-Hold Release (only if held) |
 |---|---|---|---|
-| D-Pad Up / Down / Left / Right | `CLOCK_TICK` | `SEGMENT_FREQUENT_TICK` (API 34+, else `LONG_PRESS`) | `KEYBOARD_RELEASE` (API 27+) |
-| D-Pad Center (OK) & Touchpad Center | `CONTEXT_CLICK` | `LONG_PRESS` | `KEYBOARD_RELEASE` (API 27+) |
-| Volume & Channel Rockers | `SEGMENT_TICK` (API 34+, else `CLOCK_TICK`) | `LONG_PRESS` | `KEYBOARD_RELEASE` (API 27+) |
-| System / Media / Number (`HOME`, `BACK`, `MENU`, `RECENT_APPS`, `PLAY_PAUSE`, `STOP`, `MUTE`, `REWIND`, `FAST_FORWARD`, digits) | `VIRTUAL_KEY` | `LONG_PRESS` (long-pressable keys only) | `KEYBOARD_RELEASE` (API 27+) |
-| Power (`KEYCODE_POWER`, all 4 places) | `CONFIRM` (API 30+, else `VIRTUAL_KEY`) | `LONG_PRESS` | `KEYBOARD_RELEASE` (API 27+) |
-| Touchpad Swipe Lock / Switch | `GESTURE_THRESHOLD_ACTIVATE` (API 34+, else `CLOCK_TICK`) | — | `GESTURE_END` (API 30+) |
+| D-Pad Up / Down / Left / Right | `CLOCK_TICK` | Continuous `SEGMENT_FREQUENT_TICK` every 140 ms (API 34+, else `LONG_PRESS` once) | `KEYBOARD_RELEASE` (API 27+) |
+| D-Pad Center (OK) & Touchpad Center | `CONTEXT_CLICK` | `LONG_PRESS` once | `KEYBOARD_RELEASE` (API 27+) |
+| Volume & Channel Rockers | `SEGMENT_TICK` (API 34+, else `CLOCK_TICK`) | Continuous `SEGMENT_FREQUENT_TICK` every 170 ms (API 34+, else `LONG_PRESS` once) | `KEYBOARD_RELEASE` (API 27+) |
+| Rewind / Fast Forward | `VIRTUAL_KEY` | Continuous `SEGMENT_FREQUENT_TICK` every 140 ms (API 34+, else `LONG_PRESS` once) | `KEYBOARD_RELEASE` (API 27+) |
+| System / Media / Number (`HOME`, `BACK`, `MENU`, `RECENT_APPS`, `PLAY_PAUSE`, `STOP`, digits) | `VIRTUAL_KEY` | `LONG_PRESS` once (long-pressable keys only) | `KEYBOARD_RELEASE` (API 27+) |
+| Power (`KEYCODE_POWER`, all 4 places) | `CONTEXT_CLICK` | `LONG_PRESS` once | `KEYBOARD_RELEASE` (API 27+) |
+| Mute & Pad Mode Switcher | `TOGGLE_ON` / `TOGGLE_OFF` (API 34+) | — | — |
+| Touchpad Swipe Lock / Switch | `GESTURE_THRESHOLD_ACTIVATE` (API 34+, else `CLOCK_TICK`) | Continuous `SEGMENT_FREQUENT_TICK` every 140 ms (API 34+) | `GESTURE_END` (API 30+) |
 | Voice Toggle | `GESTURE_START` (API 30+) on start | — | `GESTURE_END` (API 30+) on stop |
+| Disconnected Remote Key | `REJECT` (API 30+, else `LONG_PRESS`) | Suppressed (no hold/release haptics) | Suppressed |
 
 ### Release Behavior Rule
 
 - Quick taps fire **only** the crisp press-down haptic (no double-buzz on release).
-- `KEYBOARD_RELEASE` fires **only** when releasing after the hold threshold (`viewConfiguration.longPressTimeoutMillis`) was crossed.
+- `KEYBOARD_RELEASE` fires **only** when releasing after the hold threshold (`viewConfiguration.longPressTimeoutMillis`) was crossed while connected.

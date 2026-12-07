@@ -67,8 +67,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hari.androidtvremote.androidLib.remote.Remotemessage
@@ -196,13 +194,14 @@ fun HomeScreen(
                                     contentDescription = "Power",
                                     onPressedChange = { powerPressed = it },
                                     onPressStart = {
-                                        view.performRemoteHaptic(RemoteHaptic.PowerPress, hapticsEnabled)
                                         if (sessionState.connectedDevice != null) {
+                                            view.performRemoteHaptic(RemoteHaptic.PowerPress, hapticsEnabled)
                                             onRemoteKey(
                                                 Remotemessage.RemoteKeyCode.KEYCODE_POWER,
                                                 Remotemessage.RemoteDirection.START_LONG
                                             )
                                         } else {
+                                            view.performRemoteHaptic(RemoteHaptic.SystemButton, hapticsEnabled)
                                             onOpenDiscovery()
                                         }
                                     },

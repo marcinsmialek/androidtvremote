@@ -7,27 +7,30 @@ import com.hari.androidtvremote.androidLib.remote.Remotemessage
 
 internal enum class RemoteHaptic {
     DpadDirection,
-    DpadHoldThreshold,
+    RepeatTick,
     Confirm,
     RockerStep,
     SystemButton,
     PowerPress,
+    ToggleOn,
+    ToggleOff,
     LongPressThreshold,
     ReleaseAfterHold,
     SwipeLock,
     GestureStart,
     GestureEnd,
+    Reject,
 }
 
 internal fun View.performRemoteHaptic(haptic: RemoteHaptic, enabled: Boolean) {
     if (!enabled) return
     val constant = when (haptic) {
         RemoteHaptic.DpadDirection -> HapticFeedbackConstants.CLOCK_TICK
-        RemoteHaptic.DpadHoldThreshold -> {
+        RemoteHaptic.RepeatTick -> {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 HapticFeedbackConstants.SEGMENT_FREQUENT_TICK
             } else {
-                HapticFeedbackConstants.LONG_PRESS
+                HapticFeedbackConstants.CLOCK_TICK
             }
         }
         RemoteHaptic.Confirm -> HapticFeedbackConstants.CONTEXT_CLICK
@@ -39,11 +42,19 @@ internal fun View.performRemoteHaptic(haptic: RemoteHaptic, enabled: Boolean) {
             }
         }
         RemoteHaptic.SystemButton -> HapticFeedbackConstants.VIRTUAL_KEY
-        RemoteHaptic.PowerPress -> {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                HapticFeedbackConstants.CONFIRM
+        RemoteHaptic.PowerPress -> HapticFeedbackConstants.CONTEXT_CLICK
+        RemoteHaptic.ToggleOn -> {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                HapticFeedbackConstants.TOGGLE_ON
             } else {
                 HapticFeedbackConstants.VIRTUAL_KEY
+            }
+        }
+        RemoteHaptic.ToggleOff -> {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                HapticFeedbackConstants.TOGGLE_OFF
+            } else {
+                HapticFeedbackConstants.CLOCK_TICK
             }
         }
         RemoteHaptic.LongPressThreshold -> HapticFeedbackConstants.LONG_PRESS
@@ -75,8 +86,24 @@ internal fun View.performRemoteHaptic(haptic: RemoteHaptic, enabled: Boolean) {
                 return
             }
         }
+        RemoteHaptic.Reject -> {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                HapticFeedbackConstants.REJECT
+            } else {
+                HapticFeedbackConstants.LONG_PRESS
+            }
+        }
     }
     performHapticFeedback(constant)
+}
+
+internal fun View.performHoldRepeatTick(enabled: Boolean) {
+    if (!enabled) return
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        performRemoteHaptic(RemoteHaptic.RepeatTick, enabled = true)
+    } else {
+        performRemoteHaptic(RemoteHaptic.LongPressThreshold, enabled = true)
+    }
 }
 
 internal fun Remotemessage.RemoteKeyCode.pressHaptic(): RemoteHaptic = when (this) {
