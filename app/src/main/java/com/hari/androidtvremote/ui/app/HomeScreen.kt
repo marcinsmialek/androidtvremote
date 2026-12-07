@@ -5,6 +5,8 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -55,9 +57,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import com.hari.androidtvremote.BuildConfig
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -176,13 +183,46 @@ fun HomeScreen(
                         }
                     },
                     actions = {
-                        IconButton(
-                            onClick = { handleRemoteAction(onPower) },
-                            enabled = true
+                        var powerPressed by remember { mutableStateOf(false) }
+                        val powerScale by animateFloatAsState(
+                            targetValue = if (powerPressed) 0.90f else 1f,
+                            animationSpec = spring(dampingRatio = 0.65f, stiffness = 600f),
+                            label = "topPowerScale"
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .scale(powerScale)
+                                .clip(CircleShape)
+                                .pressAndHoldKey(
+                                    contentDescription = "Power",
+                                    onPressedChange = { powerPressed = it },
+                                    onPressStart = {
+                                        performHaptic()
+                                        if (sessionState.connectedDevice != null) {
+                                            onRemoteKey(
+                                                Remotemessage.RemoteKeyCode.KEYCODE_POWER,
+                                                Remotemessage.RemoteDirection.START_LONG
+                                            )
+                                        } else {
+                                            onOpenDiscovery()
+                                        }
+                                    },
+                                    onPressEnd = {
+                                        if (sessionState.connectedDevice != null) {
+                                            onRemoteKey(
+                                                Remotemessage.RemoteKeyCode.KEYCODE_POWER,
+                                                Remotemessage.RemoteDirection.END_LONG
+                                            )
+                                        }
+                                    },
+                                    onAccessibilityClick = { handleRemoteAction(onPower) }
+                                ),
+                            contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.PowerSettingsNew,
-                                contentDescription = "Power",
+                                contentDescription = null,
                                 tint = if (sessionState.connectedDevice != null)
                                     MaterialTheme.colorScheme.onSurface
                                 else

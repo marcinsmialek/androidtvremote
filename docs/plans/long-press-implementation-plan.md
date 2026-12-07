@@ -42,7 +42,7 @@ Guidelines: [AGENTS.md](../../AGENTS.md)
   - Verify: `./gradlew testDebugUnitTest assembleDebug`
   - Commit: `feat(remote): add native long-press to D-Pad and Touchpad`
 
-- [ ] **Stage 4: Wire Rockers, Control Deck, Media Strip, `PowerRow`, and TopAppBar Power**
+- [x] **Stage 4: Wire Rockers, Control Deck, Media Strip, `PowerRow`, and TopAppBar Power**
   - Files:
     - `app/src/main/java/com/hari/androidtvremote/ui/app/RemoteScreen.kt`
     - `app/src/main/java/com/hari/androidtvremote/ui/app/HomeScreen.kt`

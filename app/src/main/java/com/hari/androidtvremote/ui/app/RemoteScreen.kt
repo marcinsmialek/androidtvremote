@@ -134,7 +134,8 @@ import kotlin.math.sin
 private data class RemoteMediaAction(
     val icon: ImageVector,
     val contentDescription: String,
-    val onClick: () -> Unit,
+    val keyCode: Remotemessage.RemoteKeyCode,
+    val supportsLongPress: Boolean = false,
 )
 
 
@@ -170,6 +171,13 @@ fun RemoteScreen(
     val wrappedOnRemoteKey: (Remotemessage.RemoteKeyCode) -> Unit = { key ->
         performHaptic()
         onRemoteKey(key, Remotemessage.RemoteDirection.SHORT)
+    }
+
+    val wrappedOnRemoteKeyDir: (Remotemessage.RemoteKeyCode, Remotemessage.RemoteDirection) -> Unit = { key, direction ->
+        if (direction != Remotemessage.RemoteDirection.END_LONG) {
+            performHaptic()
+        }
+        onRemoteKey(key, direction)
     }
 
     val wrappedOnVolumeUp: () -> Unit = {
@@ -211,27 +219,31 @@ fun RemoteScreen(
     }
 
     val isConnected = sessionState.connectedDevice != null
-    val mediaActions = remember(onRemoteKey) {
+    val mediaActions = remember {
         listOf(
             RemoteMediaAction(
                 icon = Icons.Filled.FastRewind,
                 contentDescription = "Rewind",
-                onClick = { wrappedOnRemoteKey(Remotemessage.RemoteKeyCode.KEYCODE_MEDIA_REWIND) }
+                keyCode = Remotemessage.RemoteKeyCode.KEYCODE_MEDIA_REWIND,
+                supportsLongPress = true
             ),
             RemoteMediaAction(
                 icon = Icons.Filled.PlayArrow,
                 contentDescription = "Play or pause",
-                onClick = { wrappedOnRemoteKey(Remotemessage.RemoteKeyCode.KEYCODE_MEDIA_PLAY_PAUSE) }
+                keyCode = Remotemessage.RemoteKeyCode.KEYCODE_MEDIA_PLAY_PAUSE,
+                supportsLongPress = false
             ),
             RemoteMediaAction(
                 icon = Icons.Filled.FastForward,
                 contentDescription = "Fast forward",
-                onClick = { wrappedOnRemoteKey(Remotemessage.RemoteKeyCode.KEYCODE_MEDIA_FAST_FORWARD) }
+                keyCode = Remotemessage.RemoteKeyCode.KEYCODE_MEDIA_FAST_FORWARD,
+                supportsLongPress = true
             ),
             RemoteMediaAction(
                 icon = Icons.Filled.Stop,
                 contentDescription = "Stop",
-                onClick = { wrappedOnRemoteKey(Remotemessage.RemoteKeyCode.KEYCODE_MEDIA_STOP) }
+                keyCode = Remotemessage.RemoteKeyCode.KEYCODE_MEDIA_STOP,
+                supportsLongPress = false
             )
         )
     }
@@ -316,7 +328,24 @@ fun RemoteScreen(
                 when (section) {
                     RemoteLayoutConfig.SECTION_POWER -> {
                         PowerRow(
-                            onPower = { onRemoteKey(Remotemessage.RemoteKeyCode.KEYCODE_POWER, Remotemessage.RemoteDirection.SHORT) },
+                            onPressStart = {
+                                wrappedOnRemoteKeyDir(
+                                    Remotemessage.RemoteKeyCode.KEYCODE_POWER,
+                                    Remotemessage.RemoteDirection.START_LONG
+                                )
+                            },
+                            onPressEnd = {
+                                wrappedOnRemoteKeyDir(
+                                    Remotemessage.RemoteKeyCode.KEYCODE_POWER,
+                                    Remotemessage.RemoteDirection.END_LONG
+                                )
+                            },
+                            onAccessibilityClick = {
+                                wrappedOnRemoteKeyDir(
+                                    Remotemessage.RemoteKeyCode.KEYCODE_POWER,
+                                    Remotemessage.RemoteDirection.SHORT
+                                )
+                            },
                             actionIconSize = actionIconSize
                         )
                     }
@@ -330,7 +359,8 @@ fun RemoteScreen(
 
                             RemoteShelfMode.MediaButtons -> MediaButtonStrip(
                                 actions = mediaActions,
-                                buttonSize = shelfButtonSize
+                                buttonSize = shelfButtonSize,
+                                onKey = wrappedOnRemoteKeyDir
                             )
 
                             RemoteShelfMode.None -> Unit
@@ -384,6 +414,7 @@ fun RemoteScreen(
                                 onPowerMini = { wrappedOnRemoteKey(Remotemessage.RemoteKeyCode.KEYCODE_POWER) },
                                 onMenu = { wrappedOnRemoteKey(Remotemessage.RemoteKeyCode.KEYCODE_MENU) },
                                 onPower = { wrappedOnRemoteKey(Remotemessage.RemoteKeyCode.KEYCODE_POWER) },
+                                onRemoteKey = wrappedOnRemoteKeyDir,
                                 layoutConfig = layoutConfig
                             )
                         }
@@ -441,32 +472,72 @@ private fun AppShortcutStrip(
 private fun MediaButtonStrip(
     actions: List<RemoteMediaAction>,
     buttonSize: Dp,
+    onKey: (Remotemessage.RemoteKeyCode, Remotemessage.RemoteDirection) -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         actions.forEach { action ->
-            FilledTonalButton(
-                onClick = action.onClick,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(buttonSize),
-                shape = RoundedCornerShape(20.dp),
-
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.primary
-                ),
-
-
-                contentPadding = PaddingValues(0.dp)
-            ) {
-                Icon(
-                    imageVector = action.icon,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    contentDescription = action.contentDescription
+            if (action.supportsLongPress) {
+                var pressed by remember { mutableStateOf(false) }
+                val pressScale by animateFloatAsState(
+                    targetValue = if (pressed) 0.94f else 1f,
+                    animationSpec = spring(dampingRatio = 0.65f, stiffness = 600f),
+                    label = "mediaPressScale"
                 )
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(buttonSize)
+                        .scale(pressScale)
+                        .clip(RoundedCornerShape(20.dp))
+                        .pressAndHoldKey(
+                            contentDescription = action.contentDescription,
+                            onPressedChange = { pressed = it },
+                            onPressStart = {
+                                onKey(action.keyCode, Remotemessage.RemoteDirection.START_LONG)
+                            },
+                            onPressEnd = {
+                                onKey(action.keyCode, Remotemessage.RemoteDirection.END_LONG)
+                            },
+                            onAccessibilityClick = {
+                                onKey(action.keyCode, Remotemessage.RemoteDirection.SHORT)
+                            }
+                        ),
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                ) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = action.icon,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            contentDescription = null
+                        )
+                    }
+                }
+            } else {
+                FilledTonalButton(
+                    onClick = { onKey(action.keyCode, Remotemessage.RemoteDirection.SHORT) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(buttonSize),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.primary
+                    ),
+                    contentPadding = PaddingValues(0.dp)
+                ) {
+                    Icon(
+                        imageVector = action.icon,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        contentDescription = action.contentDescription
+                    )
+                }
             }
         }
     }
@@ -573,6 +644,7 @@ private fun RemoteControlDeck(
     onPowerMini: () -> Unit,
     onMenu: () -> Unit,
     onPower: () -> Unit,
+    onRemoteKey: (Remotemessage.RemoteKeyCode, Remotemessage.RemoteDirection) -> Unit,
     layoutConfig: RemoteLayoutConfig
 ) {
     val currentFraction = volumeFraction.takeIf { it > 0f }
@@ -597,8 +669,9 @@ private fun RemoteControlDeck(
                     bottomIcon = Icons.Filled.Remove,
                     iconSize = actionIconSize,
                     contentColor = MaterialTheme.colorScheme.onSurface,
-                    onTopClick = onVolumeUp,
-                    onBottomClick = onVolumeDown
+                    topKey = Remotemessage.RemoteKeyCode.KEYCODE_VOLUME_UP,
+                    bottomKey = Remotemessage.RemoteKeyCode.KEYCODE_VOLUME_DOWN,
+                    onKey = onRemoteKey
                 )
             }
             RemoteLayoutConfig.ROCKER_CHANNEL -> {
@@ -609,8 +682,9 @@ private fun RemoteControlDeck(
                     bottomIcon = Icons.Filled.KeyboardArrowDown,
                     iconSize = actionIconSize,
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    onTopClick = onChannelUp,
-                    onBottomClick = onChannelDown
+                    topKey = Remotemessage.RemoteKeyCode.KEYCODE_CHANNEL_UP,
+                    bottomKey = Remotemessage.RemoteKeyCode.KEYCODE_CHANNEL_DOWN,
+                    onKey = onRemoteKey
                 )
             }
         }
@@ -643,6 +717,18 @@ private fun RemoteControlDeck(
                                     icon = Icons.Filled.Home,
                                     contentDescription = "Home",
                                     onClick = onHome,
+                                    onPressStart = {
+                                        onRemoteKey(
+                                            Remotemessage.RemoteKeyCode.KEYCODE_HOME,
+                                            Remotemessage.RemoteDirection.START_LONG
+                                        )
+                                    },
+                                    onPressEnd = {
+                                        onRemoteKey(
+                                            Remotemessage.RemoteKeyCode.KEYCODE_HOME,
+                                            Remotemessage.RemoteDirection.END_LONG
+                                        )
+                                    },
                                     iconSize = actionIconSize,
                                     bubbleShape = RoundedCornerShape(18.dp),
                                 )
@@ -683,6 +769,18 @@ private fun RemoteControlDeck(
                                     icon = Icons.AutoMirrored.Filled.KeyboardBackspace,
                                     contentDescription = "Back",
                                     onClick = onBack,
+                                    onPressStart = {
+                                        onRemoteKey(
+                                            Remotemessage.RemoteKeyCode.KEYCODE_BACK,
+                                            Remotemessage.RemoteDirection.START_LONG
+                                        )
+                                    },
+                                    onPressEnd = {
+                                        onRemoteKey(
+                                            Remotemessage.RemoteKeyCode.KEYCODE_BACK,
+                                            Remotemessage.RemoteDirection.END_LONG
+                                        )
+                                    },
                                     iconSize = actionIconSize,
                                     bubbleShape = CircleShape,
                                 )
@@ -711,6 +809,18 @@ private fun RemoteControlDeck(
                                     icon = Icons.Filled.PowerSettingsNew,
                                     contentDescription = "Power",
                                     onClick = onPower,
+                                    onPressStart = {
+                                        onRemoteKey(
+                                            Remotemessage.RemoteKeyCode.KEYCODE_POWER,
+                                            Remotemessage.RemoteDirection.START_LONG
+                                        )
+                                    },
+                                    onPressEnd = {
+                                        onRemoteKey(
+                                            Remotemessage.RemoteKeyCode.KEYCODE_POWER,
+                                            Remotemessage.RemoteDirection.END_LONG
+                                        )
+                                    },
                                     iconSize = actionIconSize
                                 )
                             }
@@ -720,6 +830,18 @@ private fun RemoteControlDeck(
                                     icon = Icons.Filled.Menu,
                                     contentDescription = "Menu",
                                     onClick = onMenu,
+                                    onPressStart = {
+                                        onRemoteKey(
+                                            Remotemessage.RemoteKeyCode.KEYCODE_MENU,
+                                            Remotemessage.RemoteDirection.START_LONG
+                                        )
+                                    },
+                                    onPressEnd = {
+                                        onRemoteKey(
+                                            Remotemessage.RemoteKeyCode.KEYCODE_MENU,
+                                            Remotemessage.RemoteDirection.END_LONG
+                                        )
+                                    },
                                     iconSize = actionIconSize
                                 )
                             }
@@ -729,6 +851,18 @@ private fun RemoteControlDeck(
                                     icon = Icons.Filled.PowerSettingsNew,
                                     contentDescription = "Power",
                                     onClick = onPowerMini,
+                                    onPressStart = {
+                                        onRemoteKey(
+                                            Remotemessage.RemoteKeyCode.KEYCODE_POWER,
+                                            Remotemessage.RemoteDirection.START_LONG
+                                        )
+                                    },
+                                    onPressEnd = {
+                                        onRemoteKey(
+                                            Remotemessage.RemoteKeyCode.KEYCODE_POWER,
+                                            Remotemessage.RemoteDirection.END_LONG
+                                        )
+                                    },
                                     iconSize = actionIconSize
                                 )
                             }
@@ -755,8 +889,9 @@ private fun RemoteControlDeck(
                     bottomIcon = Icons.Filled.Remove,
                     iconSize = actionIconSize,
                     contentColor = MaterialTheme.colorScheme.onSurface,
-                    onTopClick = onVolumeUp,
-                    onBottomClick = onVolumeDown
+                    topKey = Remotemessage.RemoteKeyCode.KEYCODE_VOLUME_UP,
+                    bottomKey = Remotemessage.RemoteKeyCode.KEYCODE_VOLUME_DOWN,
+                    onKey = onRemoteKey
                 )
             }
             RemoteLayoutConfig.ROCKER_CHANNEL -> {
@@ -767,8 +902,9 @@ private fun RemoteControlDeck(
                     bottomIcon = Icons.Filled.KeyboardArrowDown,
                     iconSize = actionIconSize,
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    onTopClick = onChannelUp,
-                    onBottomClick = onChannelDown
+                    topKey = Remotemessage.RemoteKeyCode.KEYCODE_CHANNEL_UP,
+                    bottomKey = Remotemessage.RemoteKeyCode.KEYCODE_CHANNEL_DOWN,
+                    onKey = onRemoteKey
                 )
             }
         }
@@ -876,8 +1012,9 @@ private fun RemoteVerticalRocker(
     bottomIcon: ImageVector,
     iconSize: Dp,
     contentColor: Color,
-    onTopClick: () -> Unit,
-    onBottomClick: () -> Unit,
+    topKey: Remotemessage.RemoteKeyCode,
+    bottomKey: Remotemessage.RemoteKeyCode,
+    onKey: (Remotemessage.RemoteKeyCode, Remotemessage.RemoteDirection) -> Unit,
 ) {
     var topPressed by remember { mutableStateOf(false) }
     var bottomPressed by remember { mutableStateOf(false) }
@@ -891,7 +1028,6 @@ private fun RemoteVerticalRocker(
         animationSpec = spring(dampingRatio = 0.65f, stiffness = 600f),
         label = "rockerBottomScale"
     )
-    val scope = rememberCoroutineScope()
 
     Box(
         modifier = modifier
@@ -920,19 +1056,24 @@ private fun RemoteVerticalRocker(
                     .fillMaxWidth()
                     .weight(1f)
                     .scale(topScale)
-                    .clickable {
-                        topPressed = true
-                        onTopClick()
-                        scope.launch {
-                            delay(160)
-                            topPressed = false
+                    .pressAndHoldKey(
+                        contentDescription = "$label up",
+                        onPressedChange = { topPressed = it },
+                        onPressStart = {
+                            onKey(topKey, Remotemessage.RemoteDirection.START_LONG)
+                        },
+                        onPressEnd = {
+                            onKey(topKey, Remotemessage.RemoteDirection.END_LONG)
+                        },
+                        onAccessibilityClick = {
+                            onKey(topKey, Remotemessage.RemoteDirection.SHORT)
                         }
-                    },
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = topIcon,
-                    contentDescription = "$label up",
+                    contentDescription = null,
                     modifier = Modifier.size(iconSize),
                     tint = if (fluidLevel != null) MaterialTheme.colorScheme.onSurface else contentColor
                 )
@@ -951,19 +1092,24 @@ private fun RemoteVerticalRocker(
                     .fillMaxWidth()
                     .weight(1f)
                     .scale(bottomScale)
-                    .clickable {
-                        bottomPressed = true
-                        onBottomClick()
-                        scope.launch {
-                            delay(160)
-                            bottomPressed = false
+                    .pressAndHoldKey(
+                        contentDescription = "$label down",
+                        onPressedChange = { bottomPressed = it },
+                        onPressStart = {
+                            onKey(bottomKey, Remotemessage.RemoteDirection.START_LONG)
+                        },
+                        onPressEnd = {
+                            onKey(bottomKey, Remotemessage.RemoteDirection.END_LONG)
+                        },
+                        onAccessibilityClick = {
+                            onKey(bottomKey, Remotemessage.RemoteDirection.SHORT)
                         }
-                    },
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = bottomIcon,
-                    contentDescription = "$label down",
+                    contentDescription = null,
                     modifier = Modifier.size(iconSize),
                     tint = if (fluidLevel != null) MaterialTheme.colorScheme.onSurface else contentColor
                 )
@@ -979,6 +1125,8 @@ private fun RemoteActionBubble(
     icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
+    onPressStart: (() -> Unit)? = null,
+    onPressEnd: (() -> Unit)? = null,
     emphasized: Boolean = false,
     iconSize: Dp,
     // Optional overrides — callers use these for shape-contrast and color-hierarchy
@@ -1005,29 +1153,59 @@ private fun RemoteActionBubble(
         MaterialTheme.colorScheme.onSurfaceVariant
     }
 
-    FilledTonalIconButton(
-        modifier = modifier
-            .aspectRatio(1f)
-            .scale(pressScale),
-        onClick = {
-            pressed = true
-            onClick()
-            scope.launch {
-                delay(160)
-                pressed = false
+    if (onPressStart != null && onPressEnd != null) {
+        Surface(
+            modifier = modifier
+                .aspectRatio(1f)
+                .scale(pressScale)
+                .clip(bubbleShape)
+                .pressAndHoldKey(
+                    contentDescription = contentDescription,
+                    onPressedChange = { pressed = it },
+                    onPressStart = onPressStart,
+                    onPressEnd = onPressEnd,
+                    onAccessibilityClick = onClick
+                ),
+            shape = bubbleShape,
+            color = resolvedContainerColor
+        ) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(iconSize),
+                    tint = resolvedIconTint
+                )
             }
-        },
-        shape = bubbleShape,
-        colors = IconButtonDefaults.filledTonalIconButtonColors(
-            containerColor = resolvedContainerColor
-        )
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            modifier = Modifier.size(iconSize),
-            tint = resolvedIconTint
-        )
+        }
+    } else {
+        FilledTonalIconButton(
+            modifier = modifier
+                .aspectRatio(1f)
+                .scale(pressScale),
+            onClick = {
+                pressed = true
+                onClick()
+                scope.launch {
+                    delay(160)
+                    pressed = false
+                }
+            },
+            shape = bubbleShape,
+            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = resolvedContainerColor
+            )
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                modifier = Modifier.size(iconSize),
+                tint = resolvedIconTint
+            )
+        }
     }
 }
 
@@ -1806,28 +1984,49 @@ private fun NumberPadPanel(
 
 @Composable
 private fun PowerRow(
-    onPower: () -> Unit,
+    onPressStart: () -> Unit,
+    onPressEnd: () -> Unit,
+    onAccessibilityClick: () -> Unit,
     actionIconSize: Dp
 ) {
+    var pressed by remember { mutableStateOf(false) }
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.92f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = 600f),
+        label = "powerRowScale"
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.Center
     ) {
-        FilledTonalIconButton(
-            onClick = onPower,
-            modifier = Modifier.size(54.dp),
-            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.8f),
-                contentColor = MaterialTheme.colorScheme.onErrorContainer
-            )
+        Surface(
+            modifier = Modifier
+                .size(54.dp)
+                .scale(pressScale)
+                .clip(CircleShape)
+                .pressAndHoldKey(
+                    contentDescription = "Power",
+                    onPressedChange = { pressed = it },
+                    onPressStart = onPressStart,
+                    onPressEnd = onPressEnd,
+                    onAccessibilityClick = onAccessibilityClick
+                ),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.8f),
+            contentColor = MaterialTheme.colorScheme.onErrorContainer
         ) {
-            Icon(
-                imageVector = Icons.Filled.PowerSettingsNew,
-                contentDescription = "Power",
-                modifier = Modifier.size(actionIconSize * 1.1f)
-            )
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.PowerSettingsNew,
+                    contentDescription = null,
+                    modifier = Modifier.size(actionIconSize * 1.1f)
+                )
+            }
         }
     }
 }
