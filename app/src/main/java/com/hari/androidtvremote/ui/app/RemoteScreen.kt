@@ -140,7 +140,8 @@ fun RemoteScreen(
     onRequireConnection: () -> Unit,
     onCyclePadMode: () -> Unit,
     onQuickApp: (String) -> Unit,
-    onRemoteKey: (Remotemessage.RemoteKeyCode) -> Unit,
+    onRemoteKey: (Remotemessage.RemoteKeyCode, Remotemessage.RemoteDirection) -> Unit,
+    onReleaseActiveKey: () -> Unit = {},
     onVolumeUp: () -> Unit,
     onVolumeDown: () -> Unit,
     onKeyboardText: (String) -> Unit,
@@ -158,7 +159,7 @@ fun RemoteScreen(
 
     val wrappedOnRemoteKey: (Remotemessage.RemoteKeyCode) -> Unit = { key ->
         performHaptic()
-        onRemoteKey(key)
+        onRemoteKey(key, Remotemessage.RemoteDirection.SHORT)
     }
 
     val wrappedOnVolumeUp: () -> Unit = {
@@ -295,7 +296,7 @@ fun RemoteScreen(
                 when (section) {
                     RemoteLayoutConfig.SECTION_POWER -> {
                         PowerRow(
-                            onPower = { onRemoteKey(Remotemessage.RemoteKeyCode.KEYCODE_POWER) },
+                            onPower = { onRemoteKey(Remotemessage.RemoteKeyCode.KEYCODE_POWER, Remotemessage.RemoteDirection.SHORT) },
                             actionIconSize = actionIconSize
                         )
                     }
@@ -322,7 +323,7 @@ fun RemoteScreen(
                             stageHeight = padStageHeight,
                             isConnected = isConnected,
                             hapticsEnabled = hapticsEnabled,
-                            onAction = onRemoteKey
+                            onAction = { key -> onRemoteKey(key, Remotemessage.RemoteDirection.SHORT) }
                         )
 //                        RemotePageIndicator(
 //                            isSecondarySelected = isNumberPadVisible

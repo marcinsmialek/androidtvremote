@@ -393,16 +393,24 @@ public class RemoteSession {
     public void sendCommand(Remotemessage.RemoteKeyCode remoteKeyCode, Remotemessage.RemoteDirection remoteDirection) {
         byte[] data = mMessageManager.createKeyCommand(remoteKeyCode, remoteDirection);
         if (!socketAlive.get()) {
-            Log.w(TAG, "sendCommand: socket not alive — triggering fast reconnect and retry for " + remoteKeyCode);
-            triggerReconnectAndSend(data, "sendCommand(" + remoteKeyCode + ")");
+            if (remoteDirection == Remotemessage.RemoteDirection.SHORT) {
+                Log.w(TAG, "sendCommand: socket not alive — triggering fast reconnect and retry for " + remoteKeyCode);
+                triggerReconnectAndSend(data, "sendCommand(" + remoteKeyCode + ")");
+            } else if (remoteDirection == Remotemessage.RemoteDirection.START_LONG) {
+                Log.w(TAG, "sendCommand: socket not alive — reconnecting without queueing START_LONG for " + remoteKeyCode);
+                attemptToReconnect();
+            }
             return;
         }
         boolean ok = writeBytes(data, "sendCommand");
         if (ok) {
             Log.i(TAG, "sendCommand: " + remoteKeyCode + " dir=" + remoteDirection);
-        } else {
+        } else if (remoteDirection == Remotemessage.RemoteDirection.SHORT) {
             Log.w(TAG, "sendCommand write failed — triggering fast reconnect and retry for " + remoteKeyCode);
             triggerReconnectAndSend(data, "sendCommand(" + remoteKeyCode + ")");
+        } else if (remoteDirection == Remotemessage.RemoteDirection.START_LONG) {
+            Log.w(TAG, "sendCommand write failed — reconnecting without queueing START_LONG for " + remoteKeyCode);
+            attemptToReconnect();
         }
     }
 

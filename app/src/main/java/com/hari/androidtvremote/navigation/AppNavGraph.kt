@@ -305,6 +305,7 @@ fun AppNavGraph(
                 },
                 onQuickApp = tvRemoteViewModel::launchQuickApp,
                 onRemoteKey = tvRemoteViewModel::sendKey,
+                onReleaseActiveKey = tvRemoteViewModel::releaseActiveLongPress,
                 onClearStatus = tvRemoteViewModel::clearStatus,
                 onVolumeChanged = tvRemoteViewModel::setVolume,
                 onVolumeUp = tvRemoteViewModel::volumeUp,

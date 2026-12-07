@@ -34,7 +34,9 @@ import com.hari.androidtvremote.utils.Constant
 import com.hari.androidtvremote.androidLib.AndroidRemoteTv
 import com.hari.androidtvremote.androidLib.AndroidTvListener
 import com.hari.androidtvremote.androidLib.remote.Remotemessage
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -48,6 +50,7 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 data class CastPlaybackUiState(
     val activeMedia: MediaItemUi? = null,
@@ -92,6 +95,10 @@ class TvRemoteViewModel(application: Application) : AndroidViewModel(application
 
     private val _uiState = MutableStateFlow(TvRemoteUiState())
     val uiState: StateFlow<TvRemoteUiState> = _uiState.asStateFlow()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val keyCommandDispatcher = Dispatchers.IO.limitedParallelism(1)
+    private val activeLongPressKey = AtomicReference<Remotemessage.RemoteKeyCode?>(null)
 
     private val _navigateToDiscoveryTrigger = MutableStateFlow(false)
     val navigateToDiscoveryTrigger: StateFlow<Boolean> = _navigateToDiscoveryTrigger.asStateFlow()
@@ -311,6 +318,7 @@ class TvRemoteViewModel(application: Application) : AndroidViewModel(application
 
         stopHeartbeat()
         KeepAliveService.stop(app)
+        releaseActiveLongPress()
         app.androidRemoteTv?.abort()
         app.androidRemoteTv = null
         playbackPollJob?.cancel()
@@ -378,8 +386,32 @@ class TvRemoteViewModel(application: Application) : AndroidViewModel(application
         publishDeviceSnapshot()
     }
 
-    fun sendKey(keyCode: Remotemessage.RemoteKeyCode) {
+    private fun dispatchKey(
+        remote: AndroidRemoteTv?,
+        keyCode: Remotemessage.RemoteKeyCode,
+        direction: Remotemessage.RemoteDirection
+    ) {
+        viewModelScope.launch(keyCommandDispatcher) {
+            remote?.sendCommand(keyCode, direction)
+        }
+    }
+
+    fun sendKey(
+        keyCode: Remotemessage.RemoteKeyCode,
+        direction: Remotemessage.RemoteDirection = Remotemessage.RemoteDirection.SHORT
+    ) {
+        if (direction == Remotemessage.RemoteDirection.END_LONG) {
+            if (activeLongPressKey.compareAndSet(keyCode, null)) {
+                val remote = app.androidRemoteTv
+                if (remote != null && remote.isSocketAlive) {
+                    dispatchKey(remote, keyCode, Remotemessage.RemoteDirection.END_LONG)
+                }
+            }
+            return
+        }
+
         if (!checkConnectionGuard()) return
+
         when (keyCode) {
             Remotemessage.RemoteKeyCode.KEYCODE_VOLUME_MUTE -> {
                 _uiState.update { it.copy(isMuted = !it.isMuted) }
@@ -387,19 +419,42 @@ class TvRemoteViewModel(application: Application) : AndroidViewModel(application
             Remotemessage.RemoteKeyCode.KEYCODE_VOLUME_UP -> {
                 _uiState.update {
                     val current = it.volumeLevel ?: 50
-                    it.copy(volumeLevel = (current + 5).coerceAtMost(100), isMuted = false)
+                    it.copy(
+                        volumeLevel = (current + 5).coerceAtMost(100),
+                        volumeFraction = (it.volumeFraction + 0.05f).coerceAtMost(1f),
+                        isMuted = false
+                    )
                 }
             }
             Remotemessage.RemoteKeyCode.KEYCODE_VOLUME_DOWN -> {
                 _uiState.update {
                     val current = it.volumeLevel ?: 50
-                    it.copy(volumeLevel = (current - 5).coerceAtLeast(0))
+                    it.copy(
+                        volumeLevel = (current - 5).coerceAtLeast(0),
+                        volumeFraction = (it.volumeFraction - 0.05f).coerceAtLeast(0f)
+                    )
                 }
             }
             else -> Unit
         }
-        viewModelScope.launch(Dispatchers.IO) {
-            app.androidRemoteTv?.sendCommand(keyCode, Remotemessage.RemoteDirection.SHORT)
+
+        val remote = app.androidRemoteTv
+        if (direction == Remotemessage.RemoteDirection.START_LONG) {
+            val previous = activeLongPressKey.getAndSet(keyCode)
+            if (previous != null && previous != keyCode) {
+                dispatchKey(remote, previous, Remotemessage.RemoteDirection.END_LONG)
+            }
+        }
+        dispatchKey(remote, keyCode, direction)
+    }
+
+    fun releaseActiveLongPress() {
+        val key = activeLongPressKey.getAndSet(null) ?: return
+        val remote = app.androidRemoteTv ?: return
+        if (remote.isSocketAlive) {
+            CoroutineScope(keyCommandDispatcher).launch {
+                remote.sendCommand(key, Remotemessage.RemoteDirection.END_LONG)
+            }
         }
     }
 
@@ -534,21 +589,11 @@ class TvRemoteViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun volumeUp() {
-        if (!checkConnectionGuard()) return
         sendKey(Remotemessage.RemoteKeyCode.KEYCODE_VOLUME_UP)
-        _uiState.update {
-            val next = (it.volumeFraction + 0.05f).coerceAtMost(1f)
-            it.copy(volumeFraction = next)
-        }
     }
 
     fun volumeDown() {
-        if (!checkConnectionGuard()) return
         sendKey(Remotemessage.RemoteKeyCode.KEYCODE_VOLUME_DOWN)
-        _uiState.update {
-            val next = (it.volumeFraction - 0.05f).coerceAtLeast(0f)
-            it.copy(volumeFraction = next)
-        }
     }
 
     fun setVolume(targetFraction: Float) {
@@ -792,6 +837,7 @@ class TvRemoteViewModel(application: Application) : AndroidViewModel(application
     }
 
     override fun onCleared() {
+        releaseActiveLongPress()
         super.onCleared()
         autoReconnectScheduleJob?.cancel()
         autoReconnectJob?.cancel()
@@ -1333,6 +1379,7 @@ class TvRemoteViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun handleDeviceDisconnected() {
+        releaseActiveLongPress()
         // Guard against being called multiple times for the same disconnect
         // (e.g. both the heartbeat and the reader thread firing simultaneously)
         val wasConnected = Constant.isConnected.value

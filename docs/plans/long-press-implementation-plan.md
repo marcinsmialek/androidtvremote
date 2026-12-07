@@ -9,7 +9,7 @@ Guidelines: [AGENTS.md](../../AGENTS.md)
   - Files: `AGENTS.md`, `docs/specs/long-press-and-haptics.md`, `docs/plans/long-press-implementation-plan.md`
   - Goal: Establish style rules, protocol/stuck-key spec, button matrix, and staged plan.
 
-- [ ] **Stage 1: Protocol & ViewModel FIFO + Stuck-Key Protection**
+- [x] **Stage 1: Protocol & ViewModel FIFO + Stuck-Key Protection**
   - Files:
     - `app/src/main/java/com/hari/androidtvremote/androidLib/remote/RemoteSession.java`
     - `app/src/main/java/com/hari/androidtvremote/ui/app/TvRemoteViewModel.kt`
